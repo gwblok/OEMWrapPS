@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     This script provides functions to get and set Dell BIOS settings using the native Dell WMI classes.
-    It supports both EnumerationAttribute (settings with predefined values) and StringAttribute (text-based settings like Asset Tag).
+    It supports EnumerationAttribute, StringAttribute, and IntegerAttribute settings.
     
     The script includes five main functions:
     - Test-DellBIOSWMISupport: Verifies if the device supports Dell BIOS WMI management
@@ -29,7 +29,7 @@
     - PowerShell 5.1 or higher
     
     WMI Namespaces Used:
-    - root/dcim/sysman/biosattributes (EnumerationAttribute, StringAttribute)
+    - root/dcim/sysman/biosattributes (EnumerationAttribute, StringAttribute, IntegerAttribute)
     - root/dcim/sysman/wmisecurity (SecurityInterface, PasswordObject)
 
 .EXAMPLE
@@ -340,17 +340,18 @@ function Get-DellBIOSSetting
         Retrieves Dell Client BIOS Settings via WMI/CIM
 
         .Description
-        This function retrieves BIOS settings from Dell devices using both the EnumerationAttribute and StringAttribute WMI classes.
-        By default, it returns all BIOS settings from both classes. You can optionally filter by a specific setting name.
+        This function retrieves BIOS settings from Dell devices using the EnumerationAttribute, StringAttribute, and IntegerAttribute WMI classes.
+        By default, it returns all BIOS settings from these classes. You can optionally filter by setting name.
         
         The function returns PSCustomObjects with the following properties:
-        - AttributeType: "Enumeration" or "String"
+        - AttributeType: "Enumeration", "String", or "Integer"
         - AttributeName: Name of the BIOS setting
         - CurrentValue: Current value of the setting
         - DefaultValue: Factory default value
         - DisplayName: Human-readable display name
         - PossibleValues: Array of possible values (Enumeration type only)
         - MinLength/MaxLength: Character limits (String type only)
+        - LowerBound/UpperBound/ScalarIncrement: Numeric limits and increment (Integer type only)
         - ReadOnly: Boolean indicating if setting is read-only
 
         .Parameter SettingName
@@ -364,6 +365,7 @@ function Get-DellBIOSSetting
             1.0.0 Initial Version
             1.0.1 Added support for StringAttribute class to retrieve string-based BIOS settings
             1.0.2 Added pipeline support for Set-DellBIOSSetting
+            1.0.3 Added support for IntegerAttribute settings and numeric limits
 
         .Example
         Retrieve all BIOS settings from the device
@@ -422,9 +424,9 @@ function Get-DellBIOSSetting
                 if ($SettingName)
                     {
                         # Normalize requested names and remove duplicates/empty values.
-                        $requestedSettingNames = $SettingName |
+                        $requestedSettingNames = @($SettingName |
                             Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
-                            Select-Object -Unique
+                            Select-Object -Unique)
 
                         if ($requestedSettingNames.Count -eq 0)
                             {
@@ -446,9 +448,13 @@ function Get-DellBIOSSetting
                                 Write-Verbose "Retrieving BIOS setting: $requestedSettingName from StringAttribute"
                                 $StringSettings = Get-CimInstance -Namespace root/dcim/sysman/biosattributes -ClassName StringAttribute -Filter "AttributeName='$escapedSettingName'" -ErrorAction SilentlyContinue
 
+                                Write-Verbose "Retrieving BIOS setting: $requestedSettingName from IntegerAttribute"
+                                $IntegerSettings = Get-CimInstance -Namespace root/dcim/sysman/biosattributes -ClassName IntegerAttribute -Filter "AttributeName='$escapedSettingName'" -ErrorAction Stop
+
                                 $foundSettings = @()
                                 if ($EnumSettings) { $foundSettings += $EnumSettings }
                                 if ($StringSettings) { $foundSettings += $StringSettings }
+                                if ($IntegerSettings) { $foundSettings += $IntegerSettings }
 
                                 if ($foundSettings.Count -eq 0)
                                     {
@@ -462,7 +468,7 @@ function Get-DellBIOSSetting
                         
                         if ($BIOSSettings.Count -eq 0)
                             {
-                                Write-Warning "Requested BIOS setting(s) not found in either EnumerationAttribute or StringAttribute classes: $($requestedSettingNames -join ', ')"
+                                Write-Warning "Requested BIOS setting(s) not found in EnumerationAttribute, StringAttribute, or IntegerAttribute classes: $($requestedSettingNames -join ', ')"
                                 return $null
                             }
 
@@ -480,11 +486,15 @@ function Get-DellBIOSSetting
                         # Get all BIOS settings from StringAttribute
                         Write-Verbose "Retrieving all BIOS settings from StringAttribute..."
                         $StringSettings = Get-CimInstance -Namespace root/dcim/sysman/biosattributes -ClassName StringAttribute -ErrorAction SilentlyContinue
+
+                        Write-Verbose "Retrieving all BIOS settings from IntegerAttribute..."
+                        $IntegerSettings = Get-CimInstance -Namespace root/dcim/sysman/biosattributes -ClassName IntegerAttribute -ErrorAction Stop
                         
                         # Combine results
                         $BIOSSettings = @()
                         if ($EnumSettings) { $BIOSSettings += $EnumSettings }
                         if ($StringSettings) { $BIOSSettings += $StringSettings }
+                        if ($IntegerSettings) { $BIOSSettings += $IntegerSettings }
                     }
 
                 if ($SettingName)
@@ -517,8 +527,13 @@ function Get-DellBIOSSetting
 
                 foreach ($Setting in $BIOSSettings)
                     {
-                        # Determine the attribute type based on properties
-                        $AttributeType = if ($null -ne $Setting.PossibleValue) { "Enumeration" } else { "String" }
+                        $AttributeType = switch ($Setting.CimSystemProperties.ClassName)
+                            {
+                                "EnumerationAttribute" { "Enumeration" }
+                                "StringAttribute" { "String" }
+                                "IntegerAttribute" { "Integer" }
+                                default { throw "Unexpected BIOS attribute class: $($Setting.CimSystemProperties.ClassName)" }
+                            }
                         
                         # Build common properties
                         $SettingObject = [PSCustomObject]@{
@@ -544,7 +559,7 @@ function Get-DellBIOSSetting
                                 $SettingObject | Add-Member -MemberType NoteProperty -Name MinLength -Value $null
                                 $SettingObject | Add-Member -MemberType NoteProperty -Name MaxLength -Value $null
                             }
-                        else
+                        elseif ($AttributeType -eq "String")
                             {
                                 $SettingObject | Add-Member -MemberType NoteProperty -Name PossibleValues -Value $null
                                 $SettingObject | Add-Member -MemberType NoteProperty -Name PossibleValueCount -Value $null
@@ -553,6 +568,19 @@ function Get-DellBIOSSetting
                                 $SettingObject | Add-Member -MemberType NoteProperty -Name MinLength -Value $Setting.MinLength
                                 $SettingObject | Add-Member -MemberType NoteProperty -Name MaxLength -Value $Setting.MaxLength
                             }
+                        else
+                            {
+                                $SettingObject | Add-Member -MemberType NoteProperty -Name PossibleValues -Value $null
+                                $SettingObject | Add-Member -MemberType NoteProperty -Name PossibleValueCount -Value $null
+                                $SettingObject | Add-Member -MemberType NoteProperty -Name ValueModifiers -Value $null
+                                $SettingObject | Add-Member -MemberType NoteProperty -Name ValueModifierCount -Value $null
+                                $SettingObject | Add-Member -MemberType NoteProperty -Name MinLength -Value $null
+                                $SettingObject | Add-Member -MemberType NoteProperty -Name MaxLength -Value $null
+                            }
+
+                        $SettingObject | Add-Member -MemberType NoteProperty -Name LowerBound -Value $(if ($AttributeType -eq "Integer") { $Setting.LowerBound } else { $null })
+                        $SettingObject | Add-Member -MemberType NoteProperty -Name UpperBound -Value $(if ($AttributeType -eq "Integer") { $Setting.UpperBound } else { $null })
+                        $SettingObject | Add-Member -MemberType NoteProperty -Name ScalarIncrement -Value $(if ($AttributeType -eq "Integer") { $Setting.ScalarIncrement } else { $null })
 
                         $BIOSSettingsOutput += $SettingObject
                     }
@@ -596,6 +624,7 @@ function Set-DellBIOSSetting
         .Parameter SettingValue
         The new value for the BIOS setting. For enumeration settings, use one of the PossibleValues.
         For string settings (like Asset Tag), provide the desired string value.
+        For integer settings, provide the number as a string within the setting's bounds and increment.
         Use "ClearPWD" as the value when clearing a BIOS password.
 
         .Parameter BIOSPW

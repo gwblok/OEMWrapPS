@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.1.14] - 2026-12-07
+
+### Fixed
+
+- `Get-DellBIOSSetting` now retrieves integer attributes, including `AutoOnHr` and `AutoOnMn`, and reports their bounds and increment.
+
 ## [1.1.13] - 2026-10-19
 
 ### Fixed

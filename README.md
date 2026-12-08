@@ -31,6 +31,18 @@ Source: [Public/Dell-BIOS-Functions.ps1](https://github.com/gwblok/OEMWrapPS/blo
 | `Set-DellBIOSSetting` | Modifies BIOS settings on the device |
 | `Set-DellBIOSAdminPassword` | Simplified function to set, change, or remove BIOS Admin password |
 
+`Get-DellBIOSSetting` includes enumeration, string, and integer attributes.
+Integer attributes expose `LowerBound`, `UpperBound`, and `ScalarIncrement`:
+
+```powershell
+Get-DellBIOSSetting -SettingName AutoOnHr, AutoOnMn |
+    Format-Table AttributeName, CurrentValue, LowerBound, UpperBound, ScalarIncrement
+```
+
+Integer settings can be passed to `Set-DellBIOSSetting` as strings. The BIOS
+controls whether a setting is writable; for example, an Auto On time may be
+read-only when Auto On is disabled.
+
 ### Dell – Command Update (DCU)
 
 Source: [Public/Dell.DCU](Public/Dell.DCU)
