@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.1.15] - 2026-12-08
+
+### Changed
+
+- Updated Dell BIOS function change histories to use dates and include the previously undocumented August 2026 changes.
+
 ## [1.1.14] - 2026-12-07
 
 ### Fixed

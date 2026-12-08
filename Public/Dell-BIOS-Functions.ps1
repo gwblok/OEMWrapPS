@@ -17,6 +17,9 @@
     Version: 1.0
     Author: Gary Blok (@gwblok) - 2PintLabs
     Creation Date: November 2025
+
+    Function changelog dates marked "first recorded" are the earliest available
+    source commit containing those changes, not necessarily their original dates.
     
     Credits: 
     - Sven Riebe (@SvenRiebe) for the original Dell BIOS management implementation
@@ -133,7 +136,7 @@ function Test-DellBIOSWMISupport
         Returns $true if WMI support is available, $false otherwise
 
         Changelog:
-            1.0.0 Initial Version
+            25.11.17 First recorded: Initial version
 
         .Example
         Test if Dell BIOS WMI support is available and proceed conditionally
@@ -210,7 +213,7 @@ function Test-DellBIOSPassword
         Returns $true if the password is set, $false if not set
 
         Changelog:
-            1.0.0 Initial Version
+            25.11.17 First recorded: Initial version
 
         .Example
         Check if Admin password is set
@@ -362,10 +365,11 @@ function Get-DellBIOSSetting
         Returns an array of PSCustomObjects containing BIOS setting information
 
         Changelog:
-            1.0.0 Initial Version
-            1.0.1 Added support for StringAttribute class to retrieve string-based BIOS settings
-            1.0.2 Added pipeline support for Set-DellBIOSSetting
-            1.0.3 Added support for IntegerAttribute settings and numeric limits
+            25.11.17 First recorded: Initial version
+            25.11.17 First recorded: Added support for StringAttribute class to retrieve string-based BIOS settings
+            25.11.17 First recorded: Added pipeline support for Set-DellBIOSSetting
+            26.8.18 Added array input, per-setting lookup warnings, and clearer retrieval messages
+            26.12.7 Added support for IntegerAttribute settings and numeric limits
 
         .Example
         Retrieve all BIOS settings from the device
@@ -636,12 +640,13 @@ function Set-DellBIOSSetting
         Returns $true if the setting was successfully applied, $false if it failed
 
         Changelog:
-            1.0.0 Initial Version
-            1.0.1 Added return for setting returncode to the mainscript
-            1.0.2 Switched from Write-Host to Write-Information, Write-Verbose and Write-Error
-            1.0.3 Added pipeline support to accept input from Get-DellBIOSSetting
-            1.0.4 Added device compatibility check via Test-DellBIOSWMISupport
-            1.0.5 Enhanced to use Test-DellBIOSPassword and validate password before operations
+            25.11.17 First recorded: Initial version
+            25.11.17 First recorded: Added return for setting returncode to the mainscript
+            25.11.17 First recorded: Switched from Write-Host to Write-Information, Write-Verbose and Write-Error
+            25.11.17 First recorded: Added pipeline support to accept input from Get-DellBIOSSetting
+            25.11.17 First recorded: Added device compatibility check via Test-DellBIOSWMISupport
+            25.11.17 First recorded: Enhanced to use Test-DellBIOSPassword and validate password before operations
+            26.8.18 Added setting name and value to informational messages
 
 
         .Example
@@ -1088,8 +1093,8 @@ function Set-DellBIOSAdminPassword
         Returns $true if the password was successfully set, changed, or removed, $false if the operation failed
 
         Changelog:
-            1.0.0 Initial Version
-            1.0.1 Added RemovePassword parameter to support clearing BIOS Admin password
+            25.11.17 First recorded: Initial version
+            25.11.17 First recorded: Added RemovePassword parameter to support clearing BIOS Admin password
 
         .Example
         Set a BIOS Admin password for the first time (no current password)
