@@ -73,6 +73,27 @@ Source: [Public/Dell.DCU](Public/Dell.DCU)
 - Severity filters such as security, critical, recommended, and optional.
 - Update type filters such as BIOS, firmware, driver, application, utility, and others.
 
+Use `-Classic` to restrict `Get-DCUAppUpdates` to the classic (non-Universal)
+Dell Command Update package:
+
+```powershell
+Get-DCUAppUpdates -SystemSKUNumber 0C08 -Classic -Latest
+Get-DCUAppUpdates -Classic -DownloadPath C:\Downloads\DCU
+Get-DCUAppUpdates -Classic -Install
+```
+
+The switch applies to listing, downloads, and installation. Without it, only
+Windows Universal packages are selected, regardless of catalog order or
+whether a newer classic version exists. Versions are sorted numerically;
+release date breaks version ties. An unavailable requested edition or invalid
+catalog version throws instead of silently choosing another edition.
+The function does not uninstall or convert an existing installation; the installed-version check still
+skips installation when the installed version is equal or newer.
+
+Downloads report BITS failures before retrying with `Invoke-WebRequest`.
+Failed HTTP downloads and missing or empty installers throw rather than
+returning a download path or attempting installation.
+
 `Get-DCUAppUpdates -Install` installs the latest catalog-listed Dell Command
 Update package when it is newer than the installed version. The Dell Update
 Package is run with `/s /l="<log>"`; the `IGNOREOOBE` property is not passed on

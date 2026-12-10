@@ -12,7 +12,7 @@
 RootModule = 'OEMWrapPS.psm1'
 
 # Version number of this module.
-ModuleVersion = '1.1.15'
+ModuleVersion = '1.1.16'
 
 # Supported PSEditions
 # CompatiblePSEditions = @()
@@ -119,7 +119,7 @@ PrivateData = @{
         # IconUri = ''
 
         # ReleaseNotes of this module
-        ReleaseNotes = 'See CHANGELOG.md for version history and release details: https://github.com/gwblok/OEMWrapPS/blob/main/CHANGELOG.md'
+        ReleaseNotes = 'Dell Command Update now defaults explicitly to Universal packages; use -Classic for non-Universal packages. Added numeric version sorting and explicit catalog, download, and installer launch errors. See CHANGELOG.md: https://github.com/gwblok/OEMWrapPS/blob/main/CHANGELOG.md'
 
         # Prerelease string of this module
         # Prerelease = ''

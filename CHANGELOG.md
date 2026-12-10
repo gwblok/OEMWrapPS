@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.1.16] - 2026-12-10
+
+### Added
+
+- Added `Get-DCUAppUpdates -Classic` to select only non-Universal Dell Command Update packages for listing, download, and installation.
+
+### Fixed
+
+- `Get-DCUAppUpdates` now explicitly defaults to Windows Universal packages, independently of catalog order or classic package versions, and sorts versions numerically with release-date tie-breaking.
+- Missing requested editions, invalid catalog versions, download failures, and empty installers now surface as errors. BITS failures warn before retrying with `Invoke-WebRequest`; installer launch failures terminate.
+
 ## [1.1.15] - 2026-12-08
 
 ### Changed

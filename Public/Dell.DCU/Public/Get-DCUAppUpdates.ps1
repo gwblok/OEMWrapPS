@@ -1,4 +1,37 @@
 Function Get-DCUAppUpdates {
+    <#
+    .SYNOPSIS
+        Lists, downloads, or installs catalog-listed Dell Command Update packages.
+    .DESCRIPTION
+        Queries the Dell model catalog for Universal Command Update packages by default.
+        Classic selects non-Universal packages instead. Installation requires elevation and only runs when the
+        selected version is newer than the installed version; it does not migrate editions.
+    .PARAMETER SystemSKUNumber
+        Four-character Dell system SKU. Defaults to the local Dell system's SKU.
+    .PARAMETER Latest
+        Returns only the latest matching package.
+    .PARAMETER Install
+        Downloads and installs the latest matching package if newer than the installed version.
+    .PARAMETER AutoInstallPreReqs
+        Installs a missing .NET prerequisite identified in the installer log and retries.
+    .PARAMETER UseWebRequest
+        Downloads with Invoke-WebRequest instead of BITS.
+    .PARAMETER CheckPreReqs
+        Retained for compatibility; currently unused.
+    .PARAMETER DownloadPath
+        Destination folder. Specifying this without Install downloads the latest matching package.
+    .PARAMETER Classic
+        Selects classic packages instead of the default Windows Universal packages.
+        Throws if the requested edition is unavailable for the selected SKU.
+    .EXAMPLE
+        Get-DCUAppUpdates -SystemSKUNumber 0C08 -Classic -Latest
+    .EXAMPLE
+        Get-DCUAppUpdates -Classic -Install
+    .NOTES
+        Change History:
+        2026-12-10: Added Classic package selection for listing, downloading, and installation.
+        2026-12-10: Defaulted to Universal, sorted numeric versions, and surfaced transfer failures.
+    #>
     [CmdletBinding()]
     param (
         [Parameter(Mandatory=$False)]
@@ -9,20 +42,40 @@ Function Get-DCUAppUpdates {
         [switch]$AutoInstallPreReqs,
         [switch]$UseWebRequest,
         [switch]$CheckPreReqs,
-        [string]$DownloadPath = "$env:ProgramData\OEMWrapPS\DellCabDownloads"
+        [ValidateNotNullOrEmpty()]
+        [string]$DownloadPath = "$env:ProgramData\OEMWrapPS\DellCabDownloads",
+        [switch]$Classic
     )
     
     $DownloadPathSpecified = $PSBoundParameters.ContainsKey('DownloadPath')
-    $Manufacturer = (Get-CimInstance -ClassName Win32_ComputerSystem).Manufacturer
     if (!($SystemSKUNumber)) {
-        if ($Manufacturer -notmatch "Dell"){return "This Function is only for Dell Systems"}
-        $SystemSKUNumber = (Get-CimInstance -ClassName Win32_ComputerSystem).SystemSKUNumber
+        $ComputerSystem = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
+        if ($ComputerSystem.Manufacturer -notmatch "Dell"){throw "This function requires a Dell system or an explicit SystemSKUNumber."}
+        $SystemSKUNumber = $ComputerSystem.SystemSKUNumber
+        if ($SystemSKUNumber -notmatch '^.{4}$'){throw "The local Dell system did not report a four-character SystemSKUNumber."}
     }
     $temproot = "$env:ProgramData\OEMWrapPS"
     $DellCabExtractPath = "$temproot\DellCabDownloads\DellCabExtract"
     
-    $Apps = Get-DCUUpdateList -SystemSKUNumber $SystemSKUNumber -updateType application | Select-Object -Property PackageID, Name, ReleaseDate, DellVersion, VendorVersion, Path
-    $CommandUpdateApps = $Apps | Where-Object {$_.Name -like "*Command | Update*"} | Sort-Object -Property VendorVersion
+    $Apps = Get-DCUUpdateList -SystemSKUNumber $SystemSKUNumber -updateType application -ErrorAction Stop | Select-Object -Property PackageID, Name, ReleaseDate, DellVersion, VendorVersion, Path
+    $CommandUpdateApps = $Apps | Where-Object {$_.Name -like "*Command | Update*"}
+    $Edition = if ($Classic) { 'classic' } else { 'Universal' }
+    if ($Classic){
+        $CommandUpdateApps = $CommandUpdateApps | Where-Object {$_.Name -notlike "*Universal*"}
+    }
+    else{
+        $CommandUpdateApps = $CommandUpdateApps | Where-Object {$_.Name -like "*Universal*"}
+    }
+    if (-not $CommandUpdateApps){
+        throw "No $Edition Dell Command Update package found for system SKU $SystemSKUNumber."
+    }
+    foreach ($App in $CommandUpdateApps){
+        $ParsedVersion = $null
+        if (-not [version]::TryParse($App.VendorVersion, [ref]$ParsedVersion)){
+            throw "Invalid Dell Command Update version '$($App.VendorVersion)' for package '$($App.PackageID)'."
+        }
+    }
+    $CommandUpdateApps = $CommandUpdateApps | Sort-Object -Property @{Expression = {[version]$_.VendorVersion}}, ReleaseDate, PackageID
     $CommandUpdateAppsLatest = $CommandUpdateApps | Select-Object -Last 1
     if ($CommandUpdateAppsLatest){
         if ($Install){
@@ -40,25 +93,31 @@ Function Get-DCUAppUpdates {
                 $TargetFilePathName = "$($DellCabDownloadsPath)\$($TargetFileName)"
                 if ($UseWebRequest){
                     Write-Output "Using WebRequest to download the file"
-                    Invoke-WebRequest -Uri $TargetLink -OutFile $TargetFilePathName -UseBasicParsing -Verbose
+                    Invoke-WebRequest -Uri $TargetLink -OutFile $TargetFilePathName -UseBasicParsing -Verbose -ErrorAction Stop
                 }
                 else{
                     Write-Output "Using BITS to download the file"
-                    Start-BitsTransfer -Source $TargetLink -Destination $TargetFilePathName -DisplayName $TargetFileName -Description "Downloading Dell Command Update" -ErrorAction SilentlyContinue
+                    try {
+                        Start-BitsTransfer -Source $TargetLink -Destination $TargetFilePathName -DisplayName $TargetFileName -Description "Downloading Dell Command Update" -ErrorAction Stop
+                    }
+                    catch {
+                        Write-Warning "BITS download failed: $($_.Exception.Message). Retrying with Invoke-WebRequest."
+                        Invoke-WebRequest -Uri $TargetLink -OutFile $TargetFilePathName -UseBasicParsing -Verbose -ErrorAction Stop
+                    }
                 }
                 
                 if (!(Test-Path $TargetFilePathName)){
-                    Invoke-WebRequest -Uri $TargetLink -OutFile $TargetFilePathName -UseBasicParsing -Verbose
+                    Invoke-WebRequest -Uri $TargetLink -OutFile $TargetFilePathName -UseBasicParsing -Verbose -ErrorAction Stop
                 }
                 #Confirm Download
-                if (Test-Path $TargetFilePathName){
+                if ((Test-Path -LiteralPath $TargetFilePathName -PathType Leaf) -and (Get-Item -LiteralPath $TargetFilePathName).Length -gt 0){
                     $LogFileName = ($TargetFilePathName.replace(".exe",".log")).Replace(".EXE",".log")
                     # The Dell Update Package wrapper only accepts /s, /l=, /e=, /f, /passthrough and /bls. IgnoreOOBE is applied via the registry after install.
                     $Arguments = "/s /l=`"$LogFileName`""
                     Write-Output "Starting DCU Install"
                     Write-Verbose "DCU installer arguments: $Arguments"
                     write-output "Log file = $LogFileName"
-                    $Process = Start-Process "$TargetFilePathName" $Arguments -Wait -PassThru
+                    $Process = Start-Process "$TargetFilePathName" $Arguments -Wait -PassThru -ErrorAction Stop
                     write-output "Update Complete with Exitcode: $($Process.ExitCode)"
                     $ExitInfo = Get-DUPExitInfo -DUPExit $Process.ExitCode
                     if ($ExitInfo){
@@ -90,7 +149,7 @@ Function Get-DCUAppUpdates {
                                         Write-Output "Installing missing .NET prerequisite version $PrereqVersion"
                                         Install-DCUPreReqDOTNet -BaseVersion $PrereqVersion
                                         Write-Output "Retrying DCU installation after installing the prerequisite"
-                                        $Process = Start-Process "$TargetFilePathName" $Arguments -Wait -PassThru
+                                        $Process = Start-Process "$TargetFilePathName" $Arguments -Wait -PassThru -ErrorAction Stop
                                         Write-Output "DCU retry completed with Exitcode: $($Process.ExitCode)"
                                         $RetryExitInfo = Get-DUPExitInfo -DUPExit $Process.ExitCode
                                         if ($RetryExitInfo){
@@ -189,20 +248,25 @@ Function Get-DCUAppUpdates {
                 $TargetFilePathName = Join-Path -Path $DownloadPath -ChildPath $TargetFileName
                 if ($UseWebRequest){
                     Write-Verbose "Using WebRequest to download the file"
-                    Invoke-WebRequest -Uri $TargetLink -OutFile $TargetFilePathName -UseBasicParsing -Verbose
+                    Invoke-WebRequest -Uri $TargetLink -OutFile $TargetFilePathName -UseBasicParsing -Verbose -ErrorAction Stop
                 }
                 else{
                     Write-Verbose "Using BITS to download the file"
-                    Start-BitsTransfer -Source $TargetLink -Destination $TargetFilePathName -DisplayName $TargetFileName -Description "Downloading Dell Command Update" -ErrorAction SilentlyContinue
+                    try {
+                        Start-BitsTransfer -Source $TargetLink -Destination $TargetFilePathName -DisplayName $TargetFileName -Description "Downloading Dell Command Update" -ErrorAction Stop
+                    }
+                    catch {
+                        Write-Warning "BITS download failed: $($_.Exception.Message). Retrying with Invoke-WebRequest."
+                        Invoke-WebRequest -Uri $TargetLink -OutFile $TargetFilePathName -UseBasicParsing -Verbose -ErrorAction Stop
+                    }
                 }
                 if (!(Test-Path $TargetFilePathName)){
-                    Invoke-WebRequest -Uri $TargetLink -OutFile $TargetFilePathName -UseBasicParsing -Verbose
+                    Invoke-WebRequest -Uri $TargetLink -OutFile $TargetFilePathName -UseBasicParsing -Verbose -ErrorAction Stop
                 }
-                if (Test-Path $TargetFilePathName){
+                if ((Test-Path -LiteralPath $TargetFilePathName -PathType Leaf) -and (Get-Item -LiteralPath $TargetFilePathName).Length -gt 0){
                     return $TargetFilePathName
                 }
-                Write-Verbose "FAILED TO DOWNLOAD DCU"
-                return
+                throw "Failed to download a non-empty Dell Command Update installer from $TargetLink"
             }
             if ($Latest){
                 Return $CommandUpdateAppsLatest
@@ -212,8 +276,4 @@ Function Get-DCUAppUpdates {
             }
         }
     }
-    else{
-        return "No DCU Found"
-    }
-
 }
